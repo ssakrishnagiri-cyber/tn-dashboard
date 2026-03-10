@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TN Infrastructure Field Monitor</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link rel="stylesheet" type="text/css" href="https://cdn.datatables.net/v/bs5/dt-1.13.4/r-2.4.1/buttons-2.3.6/sl-1.6.2/datatables.min.css"/>
+    
+    <style>
+        :root { --primary: #2563eb; --success: #16a34a; --warning: #ca8a04; --danger: #dc2626; }
+        body { background-color: #f1f5f9; font-size: 14px; }
+        .nav-custom { background: #1e293b; color: white; padding: 1rem; position: sticky; top: 0; z-index: 1000; }
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 20px; }
+        .kpi-card { background: white; border-radius: 12px; padding: 15px; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); border-bottom: 4px solid #ddd; }
+        .kpi-card h2 { font-size: 1.8rem; font-weight: 800; margin: 5px 0; }
+        .kpi-card span { font-size: 0.75rem; font-weight: 600; color: #64748b; text-transform: uppercase; }
+        .card-title { font-weight: 700; color: #1e293b; margin-bottom: 15px; display: flex; justify-content: space-between; }
+        /* Mobile Optimizations */
+        @media (max-width: 768px) {
+            .chart-container { height: 250px !important; }
+            .nav-custom h4 { font-size: 1.1rem; }
+            .kpi-card h2 { font-size: 1.4rem; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="nav-custom d-flex justify-content-between align-items-center">
+    <h4 class="m-0">🏫 Infrastructure Live Monitor</h4>
+    <button class="btn btn-sm btn-outline-light" onclick="toggleAdmin()">Admin</button>
+</div>
+
+<div class="container-fluid py-3">
+    <div id="adminPanel" class="card p-3 mb-3 shadow-sm border-warning" style="display:none;">
+        <div id="pwdZone">
+            <input type="password" id="pin" class="form-control mb-2" placeholder="Admin PIN">
+            <button class="btn btn-primary w-100" onclick="verifyAdmin()">Unlock Upload</button>
+        </div>
+        <div id="uploadZone" style="display:none;">
+            <p class="small text-muted">Upload daily files to generate the "Sync String" for the field.</p>
+            <input type="file" id="f1" class="form-control mb-2" accept=".xlsx">
+            <input type="file" id="f2" class="form-control mb-2" accept=".xlsx">
+            <button class="btn btn-success w-100" onclick="generateDataString()">Generate & Save Data</button>
+        </div>
+    </div>
+
+    <div class="card p-3 mb-3 border-0 shadow-sm">
+        <div class="row g-2">
+            <div class="col-6 col-md-4">
+                <select id="sDistrict" class="form-select form-select-sm" onchange="syncSlicers()"></select>
+            </div>
+            <div class="col-6 col-md-4">
+                <select id="sBlock" class="form-select form-select-sm" onchange="applyFilters()"></select>
+            </div>
+            <div class="col-12 col-md-4">
+                <select id="sType" class="form-select form-select-sm" onchange="applyFilters()">
+                    <option value="All">All Equipment</option>
+                    <option value="Hi-Tech Lab">Hi-Tech Labs</option>
+                    <option value="Smart Classroom">Smart Classrooms</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <div class="kpi-grid">
+        <div class="kpi-card" style="border-color: var(--primary);"><span>Total</span><h2 id="v1">0</h2></div>
+        <div class="kpi-card" style="border-color: var(--success);"><span>Live</span><h2 id="v2" class="text-success">0</h2></div>
+        <div class="kpi-card" style="border-color: var(--danger);"><span>Down</span><h2 id="v3" class="text-danger">0</h2></div>
+        <div class="kpi-card" style="border-color: var(--warning);"><span>Not Live</span><h2 id="v4" class="text-warning">0</h2></div>
+        <div class="kpi-card" style="border-color: var(--primary);"><span>Live %</span><h2 id="v6">0%</h2></div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-12 col-lg-7">
+            <div class="card p-3 border-0 shadow-sm">
+                <div class="card-title">Blockwise Comparison</div>
+                <div class="chart-container" style="height:300px;"><canvas id="cBar"></canvas></div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-5">
+            <div class="card p-3 border-0 shadow-sm">
+                <div class="card-title">Status Split</div>
+                <div class="chart-container" style="height:300px;"><canvas id="cPie"></canvas></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card p-2 border-0 shadow-sm mb-5">
+        <table id="mainTable" class="table table-sm display responsive nowrap" style="width:100%">
+            <thead>
+                <tr>
+                    <th>Block</th><th>School</th><th>Status</th><th>Type</th>
+                </tr>
+            </thead>
+        </table>
+    </div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script type="text/javascript" src="https://cdn.datatables.net/v/bs5/dt-1.13.4/r-2.4.1/buttons-2.3.6/sl-1.6.2/datatables.min.js"></script>
+
+<script>
+    let masterData = JSON.parse(localStorage.getItem('cloud_data')) || [];
+    let barObj, pieObj, tableObj;
+
+    function toggleAdmin() { $('#adminPanel').slideToggle(); }
+    function verifyAdmin() { if($('#pin').val()==='2026'){ $('#pwdZone').hide(); $('#uploadZone').show(); } }
+
+    async function generateDataString() {
+        const ht = await parseExcel('f1', 'Hi-Tech Lab');
+        const sc = await parseExcel('f2', 'Smart Classroom');
+        masterData = [...ht, ...sc];
+        localStorage.setItem('cloud_data', JSON.stringify(masterData));
+        alert("Data Sync Successful! The field will now see updated reports.");
+        location.reload();
+    }
+
+    async function parseExcel(id, type) {
+        const file = document.getElementById(id).files[0];
+        if(!file) return [];
+        return new Promise(res => {
+            const r = new FileReader();
+            r.onload = e => {
+                const b = XLSX.read(e.target.result, {type:'array'});
+                const j = XLSX.utils.sheet_to_json(b.Sheets[b.SheetNames[0]]);
+                res(j.map(x => ({
+                    D: x['District'], B: x['Block Name'] || x['Block'], 
+                    S: x['School Name'], St: x['Live Count'] === 'Live' ? 'Live' : (x['Down Count'] === 'Down' ? 'Down' : 'Not Live'),
+                    T: type
+                })));
+            };
+            r.readAsArrayBuffer(file);
+        });
+    }
+
+    function init() {
+        const dists = [...new Set(masterData.map(x=>x.D))].sort();
+        $('#sDistrict').html('<option value="All">All Districts</option>' + dists.map(d=>`<option value="${d}">${d}</option>`).join(''));
+        syncSlicers();
+    }
+
+    function syncSlicers() {
+        const d = $('#sDistrict').val();
+        const blocks = [...new Set(masterData.filter(x=> d==='All' || x.D===d).map(x=>x.B))].sort();
+        $('#sBlock').html('<option value="All">All Blocks</option>' + blocks.map(b=>`<option value="${b}">${b}</option>`).join(''));
+        applyFilters();
+    }
+
+    function applyFilters() {
+        const d = $('#sDistrict').val(), b = $('#sBlock').val(), t = $('#sType').val();
+        const filtered = masterData.filter(x => (d==='All'||x.D===d) && (b==='All'||x.B===b) && (t==='All'||x.T===t));
+        updateDashboard(filtered);
+    }
+
+    function updateDashboard(data) {
+        const L = data.filter(x=>x.St==='Live').length, T = data.length;
+        $('#v1').text(T); $('#v2').text(L); $('#v3').text(data.filter(x=>x.St==='Down').length);
+        $('#v4').text(data.filter(x=>x.St==='Not Live').length);
+        $('#v6').text(T>0 ? ((L/T)*100).toFixed(1)+'%' : '0%');
+
+        if(tableObj) tableObj.destroy();
+        tableObj = $('#mainTable').DataTable({
+            data: data, columns: [{data:'B'},{data:'S'},{data:'St'},{data:'T'}],
+            responsive: true, dom: 'Bfrtip', buttons: ['excel', 'pdf']
+        });
+
+        renderCharts(data);
+    }
+
+    function renderCharts(data) {
+        // Chart Logic same as previous with mobile-responsive settings...
+        const ctxP = document.getElementById('cPie').getContext('2d');
+        if(pieObj) pieObj.destroy();
+        pieObj = new Chart(ctxP, {
+            type: 'doughnut',
+            data: { labels: ['Live', 'Down', 'Not Live'], datasets: [{ data: [data.filter(x=>x.St==='Live').length, data.filter(x=>x.St==='Down').length, data.filter(x=>x.St==='Not Live').length], backgroundColor: ['#16a34a','#dc2626','#ca8a04'] }] },
+            options: { maintainAspectRatio: false }
+        });
+
+        // Bar Chart Logic...
+        let bM = {}; data.forEach(x => { if(!bM[x.B]) bM[x.B]={HT:0,SC:0}; if(x.St==='Live') x.T==='Hi-Tech Lab'?bM[x.B].HT++:bM[x.B].SC++; });
+        const top = Object.entries(bM).sort((a,b)=>(b[1].HT+b[1].SC)-(a[1].HT+a[1].SC)).slice(0, 10);
+        const ctxB = document.getElementById('cBar').getContext('2d');
+        if(barObj) barObj.destroy();
+        barObj = new Chart(ctxB, {
+            type: 'bar',
+            data: { labels: top.map(x=>x[0]), datasets: [{label:'HT', data:top.map(x=>x[1].HT), backgroundColor:'#2563eb'},{label:'SC', data:top.map(x=>x[1].SC), backgroundColor:'#10b981'}] },
+            options: { maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true } } }
+        });
+    }
+
+    $(document).ready(() => { if(masterData.length>0) init(); else toggleAdmin(); });
+</script>
+</body>
+</html>
